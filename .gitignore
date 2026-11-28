@@ -70,7 +70,8 @@ celerybeat.pid
 *.sage.py
 
 # Environments
-.env
+.env*
+!.env.example
 .envrc
 .venv
 env/
@@ -90,8 +91,12 @@ tempCodeRunnerFile.py
 # Ruff stuff:
 .ruff_cache/
 
-# Claude
-.claude/
+# Claude: local settings, worktrees and UI-review output stay local; the
+# test commands CI runs are shared.
+.claude/*
+!.claude/test-command
+CLAUDE.local.md
+.scratch/
 
 # Local working notes, kept out of the public repo
 CHANGELOG.md
