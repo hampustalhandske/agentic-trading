@@ -15,10 +15,16 @@ meant to be an actual user's run history, not test noise.
 `tests/unit/test_logging_config.py` tests the logging module itself; it
 resets the module's internal state per-test (see that file) to configure
 fresh instances despite this session-wide disabling.
+
+It also sets `_TYPER_FORCE_DISABLE_TERMINAL` before Typer is first imported.
+Typer forces colour and boxed panels into CLI output whenever
+`GITHUB_ACTIONS`, `FORCE_COLOR` or `PY_COLORS` is set, which would break
+the tests' plain-text matches on a CI runner only.
 """
 
 import json
 import math
+import os
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -28,6 +34,8 @@ from typing import Any
 import duckdb
 import pandas as pd
 import pytest
+
+os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
 
 from agentic_trading.logging_config import configure_logging
 
