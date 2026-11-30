@@ -9,7 +9,25 @@ math into a decision pipeline; it does not reimplement it. If a primitive
 is missing, flag it as a quantcore task and bridge it with the smallest
 possible local fallback, documented as a quantcore gap in its docstring.
 
+The rules for how to work live in the global setup: `~/.claude/CLAUDE.md`,
+`~/.claude/CODE-STANDARDS.md` and the workflow plugin's `RULES.md`. This file holds only
+what is true of this project.
+
+## Decisions
+
+These bind; a change that conflicts with one is raised, not worked around.
+
+- Goal: `GOAL.md`
+- Specs: `docs/specs/`, tickets in `.scratch/<spec>/issues/`
+- Decision records (ADRs): `docs/adr/`
+- Words: `GLOSSARY.md`
+
 ## Architecture (README.md has the full description)
+
+Each part under `src/agentic_trading/` has a README with its entry
+points, links to the other parts and its test command: `agents/`,
+`backtest/`, `data/`, `firm_record/`, `gui/`, `scoring/`, `stage_a/` and
+`trials/` (see `src/agentic_trading/<part>/README.md`).
 
 - `agents/analysts/` — Layer 1, one subpackage per pod; every analyst
   implements `agents/base.py::AnalystAgent` and emits `AgentSignal`.
@@ -92,6 +110,7 @@ freshest snapshot on or before the decision day minus
 | Task | Command |
 |---|---|
 | Install | `uv sync --locked --group dev` |
+| All checks (CI runs the same line) | `bash .claude/test-command` |
 | Tests | `uv run pytest` |
 | Lint / format | `uv run ruff check .` / `uv run ruff format .` |
 | Type check | `uv run mypy src/` |
