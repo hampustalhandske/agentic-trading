@@ -58,11 +58,17 @@ _EMPTY_CASES: dict[str, Callable[[], Any]] = {
     "load_dividends_from_lakehouse": lambda: lakehouse_loader.load_dividends_from_lakehouse(
         "AAPL", _AS_OF
     ),
+    "load_distributions_from_lakehouse": lambda: lakehouse_loader.load_distributions_from_lakehouse(
+        "AAPL", _AS_OF
+    ),
     "load_earnings_surprise_from_lakehouse": lambda: (
         lakehouse_loader.load_earnings_surprise_from_lakehouse("AAPL", _AS_OF)
     ),
     "load_sic_code_from_lakehouse": lambda: lakehouse_loader.load_sic_code_from_lakehouse("AAPL"),
     "load_price_history_from_lakehouse": lambda: lakehouse_loader.load_price_history_from_lakehouse(
+        ["AAPL", "MSFT"], _START, _END
+    ),
+    "load_stored_daily_bars": lambda: lakehouse_loader.load_stored_daily_bars(
         ["AAPL", "MSFT"], _START, _END
     ),
     "load_futures_price_history_from_lakehouse": lambda: (
@@ -78,6 +84,9 @@ _EMPTY_CASES: dict[str, Callable[[], Any]] = {
         "DGS3MO", _AS_OF
     ),
     "load_fred_vintages_from_lakehouse": lambda: lakehouse_loader.load_fred_vintages_from_lakehouse(
+        "DGS3MO", _AS_OF
+    ),
+    "load_fred_versions_from_lakehouse": lambda: lakehouse_loader.load_fred_versions_from_lakehouse(
         "DGS3MO", _AS_OF
     ),
     "load_fama_french_factors_from_lakehouse[3factor]": lambda: (

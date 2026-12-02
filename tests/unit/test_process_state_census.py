@@ -168,6 +168,7 @@ _ALLOWED: dict[str, str] = {
     "agentic_trading.data.loaders.lakehouse_loader:_CHAIN_MONTHS": _STORE_SOURCE,
     "agentic_trading.data.loaders.lakehouse_loader:_COT_REPORTS": _STORE_SOURCE,
     "agentic_trading.data.loaders.lakehouse_loader:_DIVIDENDS": _STORE_SOURCE,
+    "agentic_trading.data.loaders.lakehouse_loader:_ALL_DISTRIBUTIONS": _STORE_SOURCE,
     "agentic_trading.data.loaders.lakehouse_loader:_EARNINGS": _STORE_SOURCE,
     "agentic_trading.data.loaders.lakehouse_loader:_SIC_CODES": _STORE_SOURCE,
     "agentic_trading.data.loaders.lakehouse_loader:_EQUITY_PRICES": _STORE_SOURCE,

@@ -16,8 +16,11 @@ table into the relation it held at T, using the lake's own metadata for
 the table (`Lake.describe`, read once when the session opens):
 
 - a "current" table reads `<table>_log` filtered on `scraped_at <= T` and
-  deduplicated on the table's key columns (the latest write at or before
-  T wins); the loader's own filters apply after that dedupe;
+  deduplicated on the table's key columns (one row per combination of
+  key values: the latest write at or before T wins, and no rule picks
+  between writes with the same `scraped_at`); the loader's own filters
+  apply after that dedupe, so a read of the table never returns the
+  other writes;
 - an append-only table reads `<table>_log` filtered on `scraped_at <= T`
   with no dedupe, and `crypto_klines_1m`, which has no `scraped_at`, is
   filtered on its own row time `open_time <= T`;
@@ -2318,6 +2321,57 @@ def _select_dividends(dividends: pd.DataFrame, as_of_date: date) -> pd.Series | 
     return series
 
 
+@_counted("load_distributions_from_lakehouse")
+def load_distributions_from_lakehouse(ticker: str, as_of_date: date) -> pd.DataFrame | None:
+    """Every `equity_distributions` row of `ticker` with `ex_date <=
+    as_of_date`, of every `distribution_type`, with columns `ex_date`
+    (datetime64), `distribution_type`, `amount_as_traded`,
+    `amount_split_adjusted` and `sources`, sorted by `ex_date`, then
+    `distribution_type`, then `amount_split_adjusted` (nulls first in
+    both) and re-indexed from 0, or `None` when no row qualifies. Values
+    are as the lake read returns them, and none of the qualifying rows it
+    returns is dropped or de-duplicated; the module docstring says what
+    that read does with repeated keys.
+
+    `as_of_date` limits which rows are returned, not their adjustments:
+    `amount_split_adjusted` can reflect later splits. Self-asserts
+    point-in-time on `ex_date` before returning."""
+    _guard_data_end(as_of_date, "load_distributions_from_lakehouse")
+    rows = _ALL_DISTRIBUTIONS.read([ticker], as_of_date, as_of_date)[ticker]
+    known = _rows_where(rows, rows["ex_date"] <= pd.Timestamp(as_of_date))
+    if known.empty:
+        return None
+    assert_point_in_time(known, as_of_date, date_column="ex_date")
+    return known
+
+
+def _fetch_all_distributions(tickers: list[str], start: date, end: date) -> dict[str, pd.DataFrame]:
+    """Each of `tickers`' `equity_distributions` rows of every type with
+    `ex_date <= end`, as `ex_date`/`distribution_type`/`amount_as_traded`/
+    `amount_split_adjusted`/`sources` sorted by ex-date, type, adjusted
+    amount, as-traded amount and sources (nulls first), one query per
+    ticker; `start` is not used."""
+    query = f"""
+        SELECT ex_date, distribution_type, amount_as_traded, amount_split_adjusted, sources
+        FROM {_table_sql("equity_distributions")}
+        WHERE ticker = ? AND ex_date <= ?
+        ORDER BY ex_date,
+                 distribution_type NULLS FIRST,
+                 amount_split_adjusted NULLS FIRST,
+                 amount_as_traded NULLS FIRST,
+                 sources NULLS FIRST
+    """
+    return {
+        ticker: _gated(_query(query, [ticker, end.isoformat()]), end, "ex_date")
+        for ticker in tickers
+    }
+
+
+_ALL_DISTRIBUTIONS: StoreSource[str, pd.DataFrame] = StoreSource(
+    "equity_distributions:all", _fetch_all_distributions, ranged=False
+)
+
+
 @_counted("load_earnings_surprise_from_lakehouse")
 def load_earnings_surprise_from_lakehouse(
     ticker: str, as_of_date: date
@@ -2743,6 +2797,37 @@ def load_price_history_from_lakehouse(
     return combined
 
 
+@_counted("load_stored_daily_bars")
+def load_stored_daily_bars(tickers: list[str], start: date, end: date) -> pd.DataFrame | None:
+    """`instrument_prices` rows of `tickers` dated `start` to `end`
+    inclusive: `ticker`, `date` (datetime64), `open`, `high`, `low`,
+    `close`, `adj_close` and `volume`, sorted by ticker then date and
+    re-indexed from 0, or `None` when no row qualifies. Rows with the same
+    ticker and date have no fixed order. `tickers` may repeat or be
+    unsorted; each is read once, as an `instrument_prices` ticker, crypto
+    included.
+
+    Values are as the lake read returns them: none of its rows is masked,
+    filled, dropped or de-duplicated, and `open` is not scaled onto the
+    `adj_close` basis. The module docstring says what that read does with
+    repeated keys. The dates limit which rows are returned, not their
+    adjustments: `close` can reflect later splits, and `adj_close` later
+    splits and distributions. Self-asserts point-in-time on `date` before
+    returning."""
+    _guard_data_end(end, "load_stored_daily_bars")
+    equities = sorted(set(tickers))
+    if not equities:
+        return None
+    prices = _EQUITY_PRICES.read(equities, start, end)
+    frame = _as_read(_rows_in_range(prices, equities, start, end), ("volume",))
+    if frame.empty:
+        return None
+    assert_point_in_time(frame, end, date_column="date")
+    return frame[
+        ["ticker", "date", "raw_open", "raw_high", "raw_low", "raw_close", "close", "volume"]
+    ].set_axis(["ticker", "date", "open", "high", "low", "close", "adj_close", "volume"], axis=1)
+
+
 @_counted("load_futures_price_history_from_lakehouse")
 def load_futures_price_history_from_lakehouse(
     tickers: list[str], start: date, end: date
@@ -3049,6 +3134,31 @@ def _select_fred_vintages(versions: pd.DataFrame, as_of_date: date) -> pd.DataFr
     vintages = frame.set_index("date")[["value", "realtime_start", "known_at"]]
     assert_point_in_time(vintages, as_of_date)
     return vintages
+
+
+@_counted("load_fred_versions_from_lakehouse")
+def load_fred_versions_from_lakehouse(series_id: str, as_of_date: date) -> pd.DataFrame | None:
+    """Every version of the FRED series `series_id` in the `fred_vintages`
+    table with `known_at` strictly before `as_of_date`, with columns
+    `date` (the observation date), `value`, `realtime_start` and
+    `known_at`, all dates datetime64, sorted by `date`, then
+    `realtime_start` (nulls first), then `value` (nulls first) and
+    re-indexed from 0, or `None` when no version qualifies. A revised
+    observation returns every version the lake read returns, not only its
+    latest; the module docstring says what that read does with repeated
+    keys. A null `realtime_start` or `value` stays null.
+
+    `known_at` is the later of `realtime_start` and `date`. When
+    `realtime_start` is null or earlier than `date`, `known_at` is the
+    observation date and does not show when the value was published.
+    Self-asserts point-in-time on `known_at` before returning."""
+    _guard_data_end(as_of_date, "load_fred_versions_from_lakehouse")
+    versions = _FRED_VERSIONS.read([series_id], as_of_date, as_of_date)[series_id]
+    known = _rows_where(versions, versions["known_at"] < pd.Timestamp(as_of_date))
+    if known.empty:
+        return None
+    assert_point_in_time(known, as_of_date, date_column="known_at")
+    return known
 
 
 # `famafrench_returns` holds every Ken French dataset as long rows
